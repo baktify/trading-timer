@@ -28,6 +28,90 @@ const CLOSE_OFFSETS_STORAGE_KEY = 'trading-timer-close-offsets'
 const HIDDEN_LOG_FRAMES_STORAGE_KEY = 'trading-timer-hidden-log-timeframes'
 const LOG_HEIGHT_STORAGE_KEY = 'trading-timer-log-height'
 const SHOW_ALL_LOGS_STORAGE_KEY = 'trading-timer-show-all-logs'
+const SOUND_SETTINGS_STORAGE_KEY = 'trading-timer-sound-settings'
+
+type SoundChoice =
+  | 'builtin:click'
+  | 'builtin:pings-2'
+  | 'builtin:pings-3'
+  | 'builtin:bell'
+  | 'builtin:gong'
+  | 'builtin:deep-bell'
+  | 'builtin:horn'
+  | `file:${string}`
+
+const DEFAULT_SOUND_SETTINGS: Record<Timeframe, SoundChoice> = {
+  M1: 'builtin:click',
+  M2: 'builtin:pings-2',
+  M3: 'builtin:pings-3',
+  M5: 'builtin:bell',
+  M15: 'file:/hawk.mp3',
+  M30: 'file:/raven.mp3',
+  H1: 'builtin:gong',
+  H3: 'builtin:deep-bell',
+  H4: 'builtin:horn',
+}
+
+const BUILTIN_SOUND_OPTIONS: { value: SoundChoice; label: string }[] = [
+  { value: 'builtin:click', label: 'Built-in: Click' },
+  { value: 'builtin:pings-2', label: 'Built-in: 2 pings' },
+  { value: 'builtin:pings-3', label: 'Built-in: 3 pings' },
+  { value: 'builtin:bell', label: 'Built-in: Bell' },
+  { value: 'builtin:gong', label: 'Built-in: Gong' },
+  { value: 'builtin:deep-bell', label: 'Built-in: Deep bell' },
+  { value: 'builtin:horn', label: 'Built-in: Horn' },
+]
+
+const AUDIO_FILE_OPTIONS: { value: SoundChoice; label: string }[] = [
+  { value: 'file:/hawk.mp3', label: 'File: hawk.mp3' },
+  { value: 'file:/raven.mp3', label: 'File: raven.mp3' },
+  { value: 'file:/audio/andrew/H1.mp3', label: 'Andrew: H1' },
+  { value: 'file:/audio/andrew/H4 - H1 - M30 - M15 (excited).mp3', label: 'Andrew: H4 - H1 - M30 - M15 (excited)' },
+  { value: 'file:/audio/andrew/H4 - H1 - M30 - M15.mp3', label: 'Andrew: H4 - H1 - M30 - M15' },
+  { value: 'file:/audio/andrew/M1.mp3', label: 'Andrew: M1' },
+  { value: 'file:/audio/andrew/M15.mp3', label: 'Andrew: M15' },
+  { value: 'file:/audio/andrew/M2 - M1.mp3', label: 'Andrew: M2 - M1' },
+  { value: 'file:/audio/andrew/M2.mp3', label: 'Andrew: M2' },
+  { value: 'file:/audio/andrew/M3 - M1.mp3', label: 'Andrew: M3 - M1' },
+  { value: 'file:/audio/andrew/M3 - M2 - M1.mp3', label: 'Andrew: M3 - M2 - M1' },
+  { value: 'file:/audio/andrew/M3.mp3', label: 'Andrew: M3' },
+  { value: 'file:/audio/andrew/M30.mp3', label: 'Andrew: M30' },
+  { value: 'file:/audio/andrew/M5.mp3', label: 'Andrew: M5' },
+  { value: 'file:/audio/spuds-grandpa/H1.mp3', label: 'Spuds Grandpa: H1' },
+  { value: 'file:/audio/spuds-grandpa/H4.mp3', label: 'Spuds Grandpa: H4' },
+  { value: 'file:/audio/spuds-grandpa/M1.mp3', label: 'Spuds Grandpa: M1' },
+  { value: 'file:/audio/spuds-grandpa/M15.mp3', label: 'Spuds Grandpa: M15' },
+  { value: 'file:/audio/spuds-grandpa/M2.mp3', label: 'Spuds Grandpa: M2' },
+  { value: 'file:/audio/spuds-grandpa/M3 - M2.mp3', label: 'Spuds Grandpa: M3 - M2' },
+  { value: 'file:/audio/spuds-grandpa/M3.mp3', label: 'Spuds Grandpa: M3' },
+  { value: 'file:/audio/spuds-grandpa/M30.mp3', label: 'Spuds Grandpa: M30' },
+  { value: 'file:/audio/spuds-grandpa/M5.mp3', label: 'Spuds Grandpa: M5' },
+]
+
+const SOUND_OPTIONS = [...BUILTIN_SOUND_OPTIONS, ...AUDIO_FILE_OPTIONS]
+const SOUND_OPTION_VALUES = new Set(SOUND_OPTIONS.map(option => option.value))
+
+function isSoundChoice(value: unknown): value is SoundChoice {
+  return typeof value === 'string' && SOUND_OPTION_VALUES.has(value as SoundChoice)
+}
+
+function loadSoundSettings(): Record<Timeframe, SoundChoice> {
+  const result = { ...DEFAULT_SOUND_SETTINGS }
+  try {
+    const raw = localStorage.getItem(SOUND_SETTINGS_STORAGE_KEY)
+    if (!raw) return result
+    const saved: unknown = JSON.parse(raw)
+    if (saved && typeof saved === 'object') {
+      for (const tf of TIMEFRAMES) {
+        const value = (saved as Record<string, unknown>)[tf]
+        if (isSoundChoice(value)) result[tf] = value
+      }
+    }
+  } catch {
+    return result
+  }
+  return result
+}
 
 type HiddenLogFrames = Record<Timeframe, boolean>
 
@@ -250,6 +334,10 @@ function playBuffer(ctx: AudioContext, buffer: AudioBuffer | null) {
   source.start()
 }
 
+function soundFilePath(choice: SoundChoice): string | null {
+  return choice.startsWith('file:') ? choice.slice('file:'.length) : null
+}
+
 function playGong(ctx: AudioContext) {
   const now = ctx.currentTime
   tone(ctx, 110, now, 1.8, 0.2, 'triangle')
@@ -276,17 +364,20 @@ function App() {
   const [notices, setNotices] = useState<Notice[]>([])
   const [logOpen, setLogOpen] = useState(false)
   const [showAllLogs, setShowAllLogs] = useState(loadShowAllLogs)
+  const [logSettingsOpen, setLogSettingsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'sounds'>('sounds')
   const [closeOffsets, setCloseOffsets] = useState<CloseOffsets>(loadCloseOffsets)
   const [draftOffsets, setDraftOffsets] = useState<CloseOffsets>(closeOffsets)
   const [hiddenLogFrames, setHiddenLogFrames] = useState<HiddenLogFrames>(loadHiddenLogFrames)
   const [draftHiddenLogFrames, setDraftHiddenLogFrames] = useState<HiddenLogFrames>(hiddenLogFrames)
+  const [soundSettings, setSoundSettings] = useState<Record<Timeframe, SoundChoice>>(loadSoundSettings)
+  const [draftSoundSettings, setDraftSoundSettings] = useState<Record<Timeframe, SoundChoice>>(soundSettings)
   const [panelHeight, setPanelHeight] = useState(loadPanelHeight)
   const resizeStart = useRef<{ y: number; height: number } | null>(null)
   const prevBlocks = useRef<Partial<Record<Timeframe, number>>>({})
   const audioCtx = useRef<AudioContext | null>(null)
-  const hawkBuffer = useRef<AudioBuffer | null>(null)
-  const ravenBuffer = useRef<AudioBuffer | null>(null)
+  const audioBuffers = useRef<Record<string, AudioBuffer>>({})
 
   useEffect(() => {
     const active = TIMEFRAMES.filter(tf => enabled[tf])
@@ -310,23 +401,66 @@ function App() {
     localStorage.setItem(SHOW_ALL_LOGS_STORAGE_KEY, String(showAllLogs))
   }, [showAllLogs])
 
-  const prepareAudio = useCallback(async () => {
+  useEffect(() => {
+    localStorage.setItem(SOUND_SETTINGS_STORAGE_KEY, JSON.stringify(soundSettings))
+  }, [soundSettings])
+
+  const getAudioContext = useCallback(async () => {
     try {
       if (!audioCtx.current) audioCtx.current = new AudioContext()
       const ctx = audioCtx.current
       if (ctx.state === 'suspended') await ctx.resume()
-      if (!hawkBuffer.current) {
-        const response = await fetch('/hawk.mp3')
-        hawkBuffer.current = await ctx.decodeAudioData(await response.arrayBuffer())
-      }
-      if (!ravenBuffer.current) {
-        const response = await fetch('/raven.mp3')
-        ravenBuffer.current = await ctx.decodeAudioData(await response.arrayBuffer())
-      }
+      return ctx
     } catch {
-      return
+      return null
     }
   }, [])
+
+  const loadAudioBuffer = useCallback(async (path: string) => {
+    const cached = audioBuffers.current[path]
+    if (cached) return cached
+    const ctx = await getAudioContext()
+    if (!ctx) return null
+    try {
+      const response = await fetch(path)
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer())
+      audioBuffers.current[path] = buffer
+      return buffer
+    } catch {
+      return null
+    }
+  }, [getAudioContext])
+
+  const prepareAudio = useCallback(async () => {
+    const paths = new Set<string>()
+    for (const choice of Object.values(soundSettings)) {
+      const path = soundFilePath(choice)
+      if (path) paths.add(path)
+    }
+    await Promise.all([...paths].map(path => loadAudioBuffer(path)))
+  }, [soundSettings, loadAudioBuffer])
+
+  const playSoundChoice = useCallback(async (choice: SoundChoice) => {
+    const ctx = await getAudioContext()
+    if (!ctx) return
+
+    const path = soundFilePath(choice)
+    if (path) {
+      const buffer = await loadAudioBuffer(path)
+      playBuffer(ctx, buffer)
+      return
+    }
+
+    switch (choice) {
+      case 'builtin:click': playClick(ctx); break
+      case 'builtin:pings-2': playPings(ctx, 2, 1100, 0.18, false); break
+      case 'builtin:pings-3': playPings(ctx, 3, 1000, 0.18, true); break
+      case 'builtin:bell': playBell(ctx); break
+      case 'builtin:gong': playGong(ctx); break
+      case 'builtin:deep-bell': playDeepBell(ctx); break
+      case 'builtin:horn': playHorn(ctx); break
+    }
+  }, [getAudioContext, loadAudioBuffer])
 
   useEffect(() => {
     const unlock = () => {
@@ -359,22 +493,8 @@ function App() {
       window.setTimeout(() => notification.close(), 20000)
     }
 
-    const ctx = audioCtx.current
-    if (!ctx) return
-    if (ctx.state === 'suspended') void ctx.resume()
-
-    switch (tf) {
-      case 'M1': playClick(ctx); break
-      case 'M2': playPings(ctx, 2, 1100, 0.18, false); break
-      case 'M3': playPings(ctx, 3, 1000, 0.18, true); break
-      case 'M5': playBell(ctx); break
-      case 'M15': playBuffer(ctx, hawkBuffer.current); break
-      case 'M30': playBuffer(ctx, ravenBuffer.current); break
-      case 'H1': playGong(ctx); break
-      case 'H3': playDeepBell(ctx); break
-      case 'H4': playHorn(ctx); break
-    }
-  }, [])
+    void playSoundChoice(soundSettings[tf])
+  }, [playSoundChoice, soundSettings])
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -458,21 +578,21 @@ function App() {
     }
   }
 
-  const openSettings = () => {
+  const openLogSettings = () => {
     setDraftOffsets(closeOffsets)
     setDraftHiddenLogFrames(hiddenLogFrames)
-    setSettingsOpen(true)
+    setLogSettingsOpen(true)
   }
 
-  const applySettings = () => {
+  const applyLogSettings = () => {
     setCloseOffsets(draftOffsets)
     setHiddenLogFrames(draftHiddenLogFrames)
     prevBlocks.current.H3 = closeKey('H3', new Date(), draftOffsets)
     prevBlocks.current.H4 = closeKey('H4', new Date(), draftOffsets)
-    setSettingsOpen(false)
+    setLogSettingsOpen(false)
   }
 
-  const resetSettings = () => {
+  const resetLogSettings = () => {
     if (!window.confirm('Are you sure you want to reset log settings to defaults?')) return
     const defaults = { ...DEFAULT_CLOSE_OFFSETS }
     const hidden = { ...DEFAULT_HIDDEN_LOG_FRAMES }
@@ -482,6 +602,17 @@ function App() {
     setHiddenLogFrames(hidden)
     prevBlocks.current.H3 = closeKey('H3', new Date(), defaults)
     prevBlocks.current.H4 = closeKey('H4', new Date(), defaults)
+    setLogSettingsOpen(false)
+  }
+
+  const openSettings = () => {
+    setDraftSoundSettings(soundSettings)
+    setSettingsTab('sounds')
+    setSettingsOpen(true)
+  }
+
+  const applySettings = () => {
+    setSoundSettings(draftSoundSettings)
     setSettingsOpen(false)
   }
 
@@ -535,7 +666,7 @@ function App() {
             <button
               id="log-settings-button"
               aria-label="Log settings"
-              onClick={openSettings}
+              onClick={openLogSettings}
             >
               ⚙
             </button>
@@ -565,8 +696,8 @@ function App() {
           <span />
         </div>
       </div>
-      {settingsOpen && (
-        <div id="settings-modal" onClick={() => setSettingsOpen(false)}>
+      {logSettingsOpen && (
+        <div id="settings-modal" onClick={() => setLogSettingsOpen(false)}>
           <div
             className="settings-dialog"
             role="dialog"
@@ -579,7 +710,7 @@ function App() {
               <button
                 className="settings-close"
                 aria-label="Close settings"
-                onClick={() => setSettingsOpen(false)}
+                onClick={() => setLogSettingsOpen(false)}
               >
                 ×
               </button>
@@ -624,7 +755,72 @@ function App() {
               ))}
             </div>
             <div className="settings-actions">
-              <button className="settings-reset" onClick={resetSettings}>Reset to defaults</button>
+              <button className="settings-reset" onClick={resetLogSettings}>Reset to defaults</button>
+              <button className="settings-apply" onClick={applyLogSettings}>Apply</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {settingsOpen && (
+        <div id="settings-modal" onClick={() => setSettingsOpen(false)}>
+          <div
+            className="settings-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Settings"
+            onClick={event => event.stopPropagation()}
+          >
+            <div className="settings-header">
+              <span>Settings</span>
+              <button
+                className="settings-close"
+                aria-label="Close settings"
+                onClick={() => setSettingsOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="settings-tabs">
+              <button
+                className={`settings-tab${settingsTab === 'sounds' ? ' active' : ''}`}
+                onClick={() => setSettingsTab('sounds')}
+              >
+                Sounds
+              </button>
+            </div>
+            {settingsTab === 'sounds' && (
+              <div className="sound-settings">
+                {TIMEFRAMES.map(tf => (
+                  <div className="sound-row" key={tf}>
+                    <label className="sound-label" htmlFor={`sound-${tf}`}>{tf}</label>
+                    <select
+                      id={`sound-${tf}`}
+                      className="sound-select"
+                      value={draftSoundSettings[tf]}
+                      onChange={event => {
+                        const value = event.target.value
+                        if (!isSoundChoice(value)) return
+                        setDraftSoundSettings(current => ({ ...current, [tf]: value }))
+                      }}
+                    >
+                      {SOUND_OPTIONS.map(option => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                    <button
+                      className="sound-play"
+                      aria-label={`Play ${tf} sound`}
+                      title="Play"
+                      onClick={() => void playSoundChoice(draftSoundSettings[tf])}
+                    >
+                      ▶
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="settings-actions">
+              <div />
               <button className="settings-apply" onClick={applySettings}>Apply</button>
             </div>
           </div>
@@ -666,6 +862,9 @@ function App() {
         </div>
         <div id="focus-actions">
           <button onClick={() => void toggleFocusMode()}>Focus mode</button>
+        </div>
+        <div id="main-actions">
+          <button onClick={openSettings}>Settings</button>
         </div>
         <div id="notices">
           {notices.map(notice => (

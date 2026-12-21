@@ -420,6 +420,103 @@
   line-height: 1.5;
 }
 
+.settings-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid #00ff8822;
+}
+
+.settings-tab {
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: #00ff88aa;
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.settings-tab.active {
+  border-color: #00ff8844;
+  background: #00ff8811;
+  color: #00ff88;
+}
+
+.sound-settings {
+  display: flex;
+  flex-direction: column;
+}
+
+.sound-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid #00ff8822;
+}
+
+.sound-label {
+  color: #00ff88;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.sound-select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #00ff8855;
+  border-radius: 6px;
+  background: #0f0f23;
+  color: #00ff88;
+  font-family: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.sound-play {
+  padding: 6px 10px;
+  border: 1px solid #00ff8855;
+  border-radius: 6px;
+  background: transparent;
+  color: #00ff88;
+  font-family: inherit;
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sound-play:hover {
+  border-color: #00ff88;
+  background: #00ff8811;
+}
+
+#main-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}
+
+#main-actions button {
+  padding: 6px 14px;
+  border: 1px solid #ffffff33;
+  border-radius: 6px;
+  background: transparent;
+  color: #ffffff88;
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+#main-actions button:hover {
+  border-color: #ffffff88;
+  color: #ffffffcc;
+}
+
 .settings-section-title {
   padding-top: 12px;
   border-top: 1px solid #00ff8822;
