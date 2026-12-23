@@ -29,8 +29,10 @@ const HIDDEN_LOG_FRAMES_STORAGE_KEY = 'trading-timer-hidden-log-timeframes'
 const LOG_HEIGHT_STORAGE_KEY = 'trading-timer-log-height'
 const SHOW_ALL_LOGS_STORAGE_KEY = 'trading-timer-show-all-logs'
 const SOUND_SETTINGS_STORAGE_KEY = 'trading-timer-sound-settings'
+const VOLUME_STORAGE_KEY = 'trading-timer-volume'
 
 type SoundChoice =
+  | 'none'
   | 'builtin:click'
   | 'builtin:pings-2'
   | 'builtin:pings-3'
@@ -41,18 +43,19 @@ type SoundChoice =
   | `file:${string}`
 
 const DEFAULT_SOUND_SETTINGS: Record<Timeframe, SoundChoice> = {
-  M1: 'builtin:click',
-  M2: 'builtin:pings-2',
-  M3: 'builtin:pings-3',
-  M5: 'builtin:bell',
+  M1: 'file:/audio/spuds-grandpa/M1.mp3',
+  M2: 'file:/audio/spuds-grandpa/M2.mp3',
+  M3: 'file:/audio/spuds-grandpa/M3.mp3',
+  M5: 'file:/audio/spuds-grandpa/M5.mp3',
   M15: 'file:/hawk.mp3',
   M30: 'file:/raven.mp3',
-  H1: 'builtin:gong',
-  H3: 'builtin:deep-bell',
-  H4: 'builtin:horn',
+  H1: 'file:/audio/spuds-grandpa/H1.mp3',
+  H3: 'none',
+  H4: 'file:/audio/spuds-grandpa/H4.mp3',
 }
 
 const BUILTIN_SOUND_OPTIONS: { value: SoundChoice; label: string }[] = [
+  { value: 'none', label: 'Not selected' },
   { value: 'builtin:click', label: 'Built-in: Click' },
   { value: 'builtin:pings-2', label: 'Built-in: 2 pings' },
   { value: 'builtin:pings-3', label: 'Built-in: 3 pings' },
@@ -90,9 +93,22 @@ const AUDIO_FILE_OPTIONS: { value: SoundChoice; label: string }[] = [
 
 const SOUND_OPTIONS = [...BUILTIN_SOUND_OPTIONS, ...AUDIO_FILE_OPTIONS]
 const SOUND_OPTION_VALUES = new Set(SOUND_OPTIONS.map(option => option.value))
+const DEFAULT_VOLUME = 0.7
 
 function isSoundChoice(value: unknown): value is SoundChoice {
   return typeof value === 'string' && SOUND_OPTION_VALUES.has(value as SoundChoice)
+}
+
+function loadVolume(): number {
+  try {
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY)
+    if (!raw) return DEFAULT_VOLUME
+    const value = Number(raw)
+    if (Number.isFinite(value) && value >= 0 && value <= 1) return value
+  } catch {
+    return DEFAULT_VOLUME
+  }
+  return DEFAULT_VOLUME
 }
 
 function loadSoundSettings(): Record<Timeframe, SoundChoice> {
@@ -289,7 +305,9 @@ function tone(
   volume: number,
   type: OscillatorType = 'sine',
   endFreq?: number,
+  destination: AudioNode = ctx.destination,
 ) {
+  const peak = Math.max(0.0001, volume)
   const osc = ctx.createOscillator()
   const gain = ctx.createGain()
   osc.type = type
@@ -298,64 +316,78 @@ function tone(
     osc.frequency.exponentialRampToValueAtTime(endFreq, at + duration)
   }
   gain.gain.setValueAtTime(0.0001, at)
-  gain.gain.exponentialRampToValueAtTime(volume, at + 0.01)
+  gain.gain.exponentialRampToValueAtTime(peak, at + 0.01)
   gain.gain.exponentialRampToValueAtTime(0.0001, at + duration)
   osc.connect(gain)
-  gain.connect(ctx.destination)
+  gain.connect(destination)
   osc.start(at)
   osc.stop(at + duration + 0.02)
 }
 
-function playClick(ctx: AudioContext) {
+function playClick(ctx: AudioContext, volume: number, destination: AudioNode = ctx.destination) {
   const now = ctx.currentTime
-  tone(ctx, 1600, now, 0.14, 0.32, 'triangle')
-  tone(ctx, 900, now + 0.02, 0.1, 0.16, 'sine')
+  tone(ctx, 1600, now, 0.14, 0.32 * volume, 'triangle', undefined, destination)
+  tone(ctx, 900, now + 0.02, 0.1, 0.16 * volume, 'sine', undefined, destination)
 }
 
-function playPings(ctx: AudioContext, count: number, freq: number, gap: number, ascending: boolean) {
+function playPings(ctx: AudioContext, volume: number, count: number, freq: number, gap: number, ascending: boolean, destination: AudioNode = ctx.destination) {
   const now = ctx.currentTime
   for (let i = 0; i < count; i++) {
-    tone(ctx, ascending ? freq + i * 220 : freq, now + i * gap, 0.18, 0.3)
+    tone(ctx, ascending ? freq + i * 220 : freq, now + i * gap, 0.18, 0.3 * volume, 'sine', undefined, destination)
   }
 }
 
-function playBell(ctx: AudioContext) {
+function playBell(ctx: AudioContext, volume: number, destination: AudioNode = ctx.destination) {
   const now = ctx.currentTime
-  tone(ctx, 1046, now, 0.8, 0.18)
-  tone(ctx, 1568, now, 0.55, 0.08)
-  tone(ctx, 2093, now, 0.35, 0.04)
+  tone(ctx, 1046, now, 0.8, 0.18 * volume, 'sine', undefined, destination)
+  tone(ctx, 1568, now, 0.55, 0.08 * volume, 'sine', undefined, destination)
+  tone(ctx, 2093, now, 0.35, 0.04 * volume, 'sine', undefined, destination)
 }
 
-function playBuffer(ctx: AudioContext, buffer: AudioBuffer | null) {
+function playBuffer(ctx: AudioContext, buffer: AudioBuffer | null, volume: number) {
   if (!buffer) return
   const source = ctx.createBufferSource()
+  const gain = ctx.createGain()
+  gain.gain.value = volume
   source.buffer = buffer
-  source.connect(ctx.destination)
+  source.connect(gain)
+  gain.connect(ctx.destination)
   source.start()
+}
+
+function startBufferPlayback(ctx: AudioContext, buffer: AudioBuffer, volume: number) {
+  const source = ctx.createBufferSource()
+  const gain = ctx.createGain()
+  gain.gain.value = volume
+  source.buffer = buffer
+  source.connect(gain)
+  gain.connect(ctx.destination)
+  source.start()
+  return { source, gain }
 }
 
 function soundFilePath(choice: SoundChoice): string | null {
   return choice.startsWith('file:') ? choice.slice('file:'.length) : null
 }
 
-function playGong(ctx: AudioContext) {
+function playGong(ctx: AudioContext, volume: number, destination: AudioNode = ctx.destination) {
   const now = ctx.currentTime
-  tone(ctx, 110, now, 1.8, 0.2, 'triangle')
-  tone(ctx, 165, now, 1.5, 0.1)
-  tone(ctx, 220, now, 1.2, 0.05)
+  tone(ctx, 110, now, 1.8, 0.2 * volume, 'triangle', undefined, destination)
+  tone(ctx, 165, now, 1.5, 0.1 * volume, 'sine', undefined, destination)
+  tone(ctx, 220, now, 1.2, 0.05 * volume, 'sine', undefined, destination)
 }
 
-function playDeepBell(ctx: AudioContext) {
+function playDeepBell(ctx: AudioContext, volume: number, destination: AudioNode = ctx.destination) {
   const now = ctx.currentTime
-  tone(ctx, 220, now, 1.4, 0.2)
-  tone(ctx, 330, now, 1.1, 0.09)
-  tone(ctx, 440, now, 0.8, 0.04)
+  tone(ctx, 220, now, 1.4, 0.2 * volume, 'sine', undefined, destination)
+  tone(ctx, 330, now, 1.1, 0.09 * volume, 'sine', undefined, destination)
+  tone(ctx, 440, now, 0.8, 0.04 * volume, 'sine', undefined, destination)
 }
 
-function playHorn(ctx: AudioContext) {
+function playHorn(ctx: AudioContext, volume: number, destination: AudioNode = ctx.destination) {
   const now = ctx.currentTime
-  tone(ctx, 90, now, 2.4, 0.22, 'sine', 80)
-  tone(ctx, 135, now, 2.4, 0.12, 'sine', 120)
+  tone(ctx, 90, now, 2.4, 0.22 * volume, 'sine', 80, destination)
+  tone(ctx, 135, now, 2.4, 0.12 * volume, 'sine', 120, destination)
 }
 
 function App() {
@@ -373,11 +405,16 @@ function App() {
   const [draftHiddenLogFrames, setDraftHiddenLogFrames] = useState<HiddenLogFrames>(hiddenLogFrames)
   const [soundSettings, setSoundSettings] = useState<Record<Timeframe, SoundChoice>>(loadSoundSettings)
   const [draftSoundSettings, setDraftSoundSettings] = useState<Record<Timeframe, SoundChoice>>(soundSettings)
+  const [volume, setVolume] = useState(loadVolume)
+  const [draftVolume, setDraftVolume] = useState(volume)
   const [panelHeight, setPanelHeight] = useState(loadPanelHeight)
   const resizeStart = useRef<{ y: number; height: number } | null>(null)
   const prevBlocks = useRef<Partial<Record<Timeframe, number>>>({})
   const audioCtx = useRef<AudioContext | null>(null)
   const audioBuffers = useRef<Record<string, AudioBuffer>>({})
+  const volumePreviewAudio = useRef<HTMLAudioElement | null>(null)
+  const previewBufferSource = useRef<AudioBufferSourceNode | null>(null)
+  const previewGainNode = useRef<GainNode | null>(null)
 
   useEffect(() => {
     const active = TIMEFRAMES.filter(tf => enabled[tf])
@@ -404,6 +441,10 @@ function App() {
   useEffect(() => {
     localStorage.setItem(SOUND_SETTINGS_STORAGE_KEY, JSON.stringify(soundSettings))
   }, [soundSettings])
+
+  useEffect(() => {
+    localStorage.setItem(VOLUME_STORAGE_KEY, String(volume))
+  }, [volume])
 
   const getAudioContext = useCallback(async () => {
     try {
@@ -440,27 +481,75 @@ function App() {
     await Promise.all([...paths].map(path => loadAudioBuffer(path)))
   }, [soundSettings, loadAudioBuffer])
 
-  const playSoundChoice = useCallback(async (choice: SoundChoice) => {
+  const stopPreviewSound = useCallback(() => {
+    const source = previewBufferSource.current
+    if (source) {
+      try { source.stop() } catch { /* already stopped */ }
+      try { source.disconnect() } catch { /* noop */ }
+      previewBufferSource.current = null
+    }
+    const gain = previewGainNode.current
+    if (gain) {
+      try { gain.disconnect() } catch { /* noop */ }
+      previewGainNode.current = null
+    }
+    const audio = volumePreviewAudio.current
+    if (audio) {
+      audio.pause()
+      audio.currentTime = 0
+    }
+  }, [])
+
+  const playSoundChoice = useCallback(async (choice: SoundChoice, level = volume, options?: { preview?: boolean }) => {
+    if (choice === 'none') return
+
+    const preview = options?.preview ?? false
     const ctx = await getAudioContext()
     if (!ctx) return
+
+    if (preview) stopPreviewSound()
 
     const path = soundFilePath(choice)
     if (path) {
       const buffer = await loadAudioBuffer(path)
-      playBuffer(ctx, buffer)
+      if (!buffer) return
+      if (preview) {
+        const playback = startBufferPlayback(ctx, buffer, level)
+        previewBufferSource.current = playback.source
+        previewGainNode.current = playback.gain
+        playback.source.onended = () => {
+          if (previewBufferSource.current === playback.source) {
+            previewBufferSource.current = null
+            previewGainNode.current = null
+          }
+        }
+      } else {
+        playBuffer(ctx, buffer, level)
+      }
       return
     }
 
-    switch (choice) {
-      case 'builtin:click': playClick(ctx); break
-      case 'builtin:pings-2': playPings(ctx, 2, 1100, 0.18, false); break
-      case 'builtin:pings-3': playPings(ctx, 3, 1000, 0.18, true); break
-      case 'builtin:bell': playBell(ctx); break
-      case 'builtin:gong': playGong(ctx); break
-      case 'builtin:deep-bell': playDeepBell(ctx); break
-      case 'builtin:horn': playHorn(ctx); break
+    // Built-in previews use the shared AudioContext, so stop any prior preview playback.
+    // Candle-close notifications do not use preview mode and intentionally overlap when due.
+    let destination: AudioNode = ctx.destination
+    if (preview) {
+      const gain = ctx.createGain()
+      gain.gain.value = 1
+      gain.connect(ctx.destination)
+      previewGainNode.current = gain
+      destination = gain
     }
-  }, [getAudioContext, loadAudioBuffer])
+
+    switch (choice) {
+      case 'builtin:click': playClick(ctx, level, destination); break
+      case 'builtin:pings-2': playPings(ctx, level, 2, 1100, 0.18, false, destination); break
+      case 'builtin:pings-3': playPings(ctx, level, 3, 1000, 0.18, true, destination); break
+      case 'builtin:bell': playBell(ctx, level, destination); break
+      case 'builtin:gong': playGong(ctx, level, destination); break
+      case 'builtin:deep-bell': playDeepBell(ctx, level, destination); break
+      case 'builtin:horn': playHorn(ctx, level, destination); break
+    }
+  }, [getAudioContext, loadAudioBuffer, stopPreviewSound, volume])
 
   useEffect(() => {
     const unlock = () => {
@@ -607,12 +696,20 @@ function App() {
 
   const openSettings = () => {
     setDraftSoundSettings(soundSettings)
+    setDraftVolume(volume)
     setSettingsTab('sounds')
     setSettingsOpen(true)
   }
 
+  const closeSettings = () => {
+    stopPreviewSound()
+    setSettingsOpen(false)
+  }
+
   const applySettings = () => {
+    stopPreviewSound()
     setSoundSettings(draftSoundSettings)
+    setVolume(draftVolume)
     setSettingsOpen(false)
   }
 
@@ -762,7 +859,7 @@ function App() {
         </div>
       )}
       {settingsOpen && (
-        <div id="settings-modal" onClick={() => setSettingsOpen(false)}>
+        <div id="settings-modal" onClick={closeSettings}>
           <div
             className="settings-dialog"
             role="dialog"
@@ -775,7 +872,7 @@ function App() {
               <button
                 className="settings-close"
                 aria-label="Close settings"
-                onClick={() => setSettingsOpen(false)}
+                onClick={closeSettings}
               >
                 ×
               </button>
@@ -790,6 +887,29 @@ function App() {
             </div>
             {settingsTab === 'sounds' && (
               <div className="sound-settings">
+                <div className="volume-row">
+                  <label className="sound-label" htmlFor="notification-volume">Volume</label>
+                  <input
+                    id="notification-volume"
+                    className="volume-slider"
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(draftVolume * 100)}
+                    onChange={event => {
+                      const next = Number(event.target.value) / 100
+                      setDraftVolume(next)
+                      stopPreviewSound()
+                      const audio = volumePreviewAudio.current ?? new Audio('/hawk.mp3')
+                      volumePreviewAudio.current = audio
+                      audio.volume = next
+                      audio.currentTime = 0
+                      void audio.play().catch(() => undefined)
+                    }}
+                  />
+                  <span className="volume-value">{Math.round(draftVolume * 100)}%</span>
+                </div>
                 {TIMEFRAMES.map(tf => (
                   <div className="sound-row" key={tf}>
                     <label className="sound-label" htmlFor={`sound-${tf}`}>{tf}</label>
@@ -811,7 +931,7 @@ function App() {
                       className="sound-play"
                       aria-label={`Play ${tf} sound`}
                       title="Play"
-                      onClick={() => void playSoundChoice(draftSoundSettings[tf])}
+                      onClick={() => void playSoundChoice(draftSoundSettings[tf], draftVolume, { preview: true })}
                     >
                       ▶
                     </button>

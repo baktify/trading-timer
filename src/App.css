@@ -450,6 +450,28 @@
   flex-direction: column;
 }
 
+.volume-row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0 12px;
+}
+
+.volume-slider {
+  width: 100%;
+  min-width: 0;
+  accent-color: #00ff88;
+  cursor: pointer;
+}
+
+.volume-value {
+  color: #00ff88cc;
+  font-size: 0.85rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .sound-row {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr) auto;
