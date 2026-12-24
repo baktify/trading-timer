@@ -1,0 +1,2 @@
+npm run build -- --base /trading-timer/
+npx gh-pages -d dist --nojekyll
