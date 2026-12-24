@@ -367,7 +367,9 @@ function startBufferPlayback(ctx: AudioContext, buffer: AudioBuffer, volume: num
 }
 
 function soundFilePath(choice: SoundChoice): string | null {
-  return choice.startsWith('file:') ? choice.slice('file:'.length) : null
+  return choice.startsWith('file:/')
+    ? `${import.meta.env.BASE_URL}${choice.slice('file:/'.length)}`
+    : null
 }
 
 function playGong(ctx: AudioContext, volume: number, destination: AudioNode = ctx.destination) {
@@ -901,7 +903,7 @@ function App() {
                       const next = Number(event.target.value) / 100
                       setDraftVolume(next)
                       stopPreviewSound()
-                      const audio = volumePreviewAudio.current ?? new Audio('/hawk.mp3')
+                      const audio = volumePreviewAudio.current ?? new Audio(`${import.meta.env.BASE_URL}hawk.mp3`)
                       volumePreviewAudio.current = audio
                       audio.volume = next
                       audio.currentTime = 0
